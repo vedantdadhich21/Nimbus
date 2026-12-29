@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '@/lib/api'
-import { getUploadedBlobUrl } from '@/lib/blobs'
+import { useUploadedBlobUrl } from '@/lib/blobs'
 import type { FileItem } from '@/lib/types'
 import { KIND_LABEL, bytes, compressionLabel, cx, num, relTime, stamp } from '@/lib/format'
 import { Badge, Button, EmptyState, IconButton, Label, Spinner, useToast } from '@/components/ui'
@@ -80,6 +80,7 @@ function PdfPreview({ src }: { src: string }) {
       setDoc(null)
       setPage(1)
       setRendered(false)
+      setError(null)
     }
   }, [src])
 
@@ -142,6 +143,8 @@ function PdfPreview({ src }: { src: string }) {
     const total = doc?.numPages ?? 0
     if (!total) return
     const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest?.('input, textarea, select, [contenteditable="true"], video, audio')) return
       if (event.key === 'ArrowRight' || event.key === 'PageDown') {
         setPage((current) => Math.min(total, current + 1))
       }
@@ -239,7 +242,8 @@ function pickDemoPdf(name: string): string {
 }
 
 function Body({ file }: { file: FileItem }) {
-  const blobUrl = getUploadedBlobUrl(file.id)
+  const blobUrl = useUploadedBlobUrl(file.id)
+  const toast = useToast()
   if (blobUrl) {
     if (file.kind === 'image') {
       return (
@@ -351,7 +355,19 @@ function Body({ file }: { file: FileItem }) {
           : 'This format is stored and verifiable, but Nimbus has no safe inline viewer for it. Previewing parses untrusted bytes, so only a small set of types is decoded — in an isolated container in the real deployment.'
       }
       icon={<FileWarning className="size-7" strokeWidth={1.2} />}
-      action={<Button variant="primary">Download original</Button>}
+      action={
+        <Button
+          variant="primary"
+          onClick={() =>
+            toast({
+              title: 'Download',
+              body: 'The mock adapter has no byte stream.',
+            })
+          }
+        >
+          Download original
+        </Button>
+      }
     />
     </div>
   )
@@ -363,7 +379,7 @@ export function ViewerScreen() {
   const queryClient = useQueryClient()
   const toast = useToast()
 
-  const { data: file, isLoading } = useQuery({
+  const { data: file, isLoading, isError } = useQuery({
     queryKey: ['file', fileId],
     queryFn: () => api.getFile(fileId!),
     enabled: Boolean(fileId),
@@ -375,7 +391,7 @@ export function ViewerScreen() {
     enabled: Boolean(file),
   })
 
-  const { data: versions = [] } = useQuery({
+  const { data: versions = [], isLoading: versionsLoading } = useQuery({
     queryKey: ['versions', file?.id],
     queryFn: () => api.getVersions(file!.id),
     enabled: Boolean(file),
@@ -394,11 +410,20 @@ export function ViewerScreen() {
   const prev = index > 0 ? siblings?.files[index - 1] : undefined
   const next = index >= 0 ? siblings?.files[index + 1] : undefined
 
-  const paged = file?.preview.kind === 'pdf'
+  // Body renders a PDF preview for every pdf-kind file (blob, preview src, or
+  // the demo fallback), so arrow paging must key off the file kind.
+  const paged = file?.kind === 'pdf'
+
+  const goBack = () => {
+    if (window.history.length > 1) navigate(-1)
+    else navigate('/drive')
+  }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') navigate(-1)
+      const target = event.target as HTMLElement | null
+      if (target?.closest?.('input, textarea, select, [contenteditable="true"], video, audio')) return
+      if (event.key === 'Escape') goBack()
       // Inside a document the arrows belong to the document, not to file paging.
       if (paged) return
       if (event.key === 'ArrowLeft' && prev) navigate(`/file/${prev.id}`)
@@ -407,6 +432,19 @@ export function ViewerScreen() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [navigate, prev, next, paged])
+
+  if (isError) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <EmptyState
+          title="This file is not here."
+          body="It may have been deleted permanently, or the link is stale."
+          icon={<FileWarning className="size-7" strokeWidth={1.2} />}
+          action={<Button onClick={() => navigate('/drive')}>Back to My Drive</Button>}
+        />
+      </div>
+    )
+  }
 
   if (isLoading || !file) {
     return (
@@ -419,7 +457,7 @@ export function ViewerScreen() {
   return (
     <div className="flex h-full min-h-0 flex-col bg-paper">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-3">
-        <IconButton label="Back" onClick={() => navigate(-1)}>
+        <IconButton label="Back" onClick={goBack}>
           <ArrowLeft className="size-4" />
         </IconButton>
         <div className="min-w-0 flex-1">
@@ -444,14 +482,14 @@ export function ViewerScreen() {
             onClick={() =>
               toast({
                 title: 'Download',
-                body: 'The mock adapter has no byte stream; the range-capable route is documented in docs/API_CONTRACT.md.',
+                body: 'The mock adapter has no byte stream.',
               })
             }
           >
             <Download className="size-3.5" />
             Download
           </Button>
-          <IconButton label="Close preview" onClick={() => navigate(-1)}>
+          <IconButton label="Close preview" onClick={goBack}>
             <X className="size-4" />
           </IconButton>
         </div>
@@ -483,9 +521,13 @@ export function ViewerScreen() {
             <div className="spec-row">
               <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-faint">SHA-256</span>
               <button
-                onClick={() => {
-                  void navigator.clipboard?.writeText(file.hash)
-                  toast({ title: 'Hash copied' })
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(file.hash)
+                    toast({ title: 'Hash copied' })
+                  } catch {
+                    toast({ title: 'Copy failed', tone: 'alert' })
+                  }
                 }}
                 className="flex items-center gap-1.5 font-mono text-[10px] text-ink hover:underline"
               >
@@ -543,7 +585,7 @@ export function ViewerScreen() {
                 <span className="ml-auto font-mono text-[9px] text-faint">{relTime(version.createdAt)}</span>
               </div>
             ))}
-            {versions.length <= 1 && (
+            {!versionsLoading && versions.length <= 1 && (
               <p className="py-1 text-[11.5px] text-muted">Only one version. New uploads never overwrite.</p>
             )}
           </div>

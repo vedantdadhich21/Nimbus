@@ -139,7 +139,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <IconButton label="Lock Nimbus" onClick={() => lock.mutate()} className="size-7">
             <Lock className="size-3.5" strokeWidth={1.5} />
           </IconButton>
-          <IconButton label="Reset demo data" onClick={() => {
+          <IconButton label="Reset demo data" onClick={async () => {
             if (window.confirm('Reset all files and clear data?')) {
               localStorage.removeItem('nimbus.db.v5')
               localStorage.removeItem('nimbus.db.v6')
@@ -147,7 +147,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               localStorage.removeItem('nimbus.db.v8')
               localStorage.removeItem('nimbus.db.v9')
               localStorage.removeItem('nimbus.uploaded.blobs')
-              void api.resetDemo()
+              await api.resetDemo()
               window.location.reload()
             }
           }} className="size-7">
@@ -182,6 +182,16 @@ function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        // Never steal focus from a dialog or another form field.
+        if (document.querySelector('[role="dialog"]')) return
+        const active = document.activeElement
+        if (
+          active &&
+          active !== searchRef.current &&
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)
+        ) {
+          return
+        }
         event.preventDefault()
         searchRef.current?.focus()
       }
@@ -313,7 +323,11 @@ export function Shell() {
   }, [location.pathname])
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-paper text-ink">
+    <div
+      className="flex h-screen flex-col overflow-hidden bg-paper text-ink"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => event.preventDefault()}
+    >
       <div className="flex min-h-0 flex-1">
         <div className="hidden w-[248px] shrink-0 border-r border-line lg:block">
           <Sidebar />

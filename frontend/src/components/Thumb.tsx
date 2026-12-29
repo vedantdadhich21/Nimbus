@@ -1,5 +1,5 @@
 import { KIND_LABEL, cx, seeded } from '@/lib/format'
-import { getUploadedBlobUrl } from '@/lib/blobs'
+import { useUploadedBlobUrl } from '@/lib/blobs'
 import type { FileItem } from '@/lib/types'
 
 /**
@@ -10,11 +10,11 @@ import type { FileItem } from '@/lib/types'
 export function Thumb({ file, className, detail = false }: { file: FileItem; className?: string; detail?: boolean }) {
   const rand = seeded(file.thumbSeed)
   const type = KIND_LABEL[file.kind].toUpperCase()
+  const uploadedUrl = useUploadedBlobUrl(file.id)
 
   const imageSrc =
     file.kind === 'image'
-      ? getUploadedBlobUrl(file.id) ??
-        (file.preview.kind === 'image' ? file.preview.src ?? null : null)
+      ? uploadedUrl ?? (file.preview.kind === 'image' ? file.preview.src ?? null : null)
       : null
 
   if (imageSrc) {

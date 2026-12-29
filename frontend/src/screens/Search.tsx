@@ -42,12 +42,14 @@ export function SearchScreen() {
 
   // Facet counts describe the whole result set, so they must not shrink to the
   // scope you are currently looking at — otherwise the only way back is lost.
+  // Sharing the all-scope query key means the unscoped result is already
+  // cached by the time the user switches scope.
   const { data: unscoped } = useQuery({
-    queryKey: ['search-facets', query, folderId],
+    queryKey: ['search', query, 'all', folderId],
     queryFn: () => api.search(query, 'all', folderId || null),
-    enabled: query.trim().length > 0 && scope !== 'all',
+    enabled: query.trim().length > 0,
   })
-  const facetHits = scope === 'all' ? hits : (unscoped?.hits ?? hits)
+  const facetHits = scope === 'all' ? hits : (unscoped?.hits ?? [])
 
   const documents = facetHits.filter((h) => ['pdf', 'document', 'sheet', 'slide', 'text', 'code'].includes(h.file.kind)).length
   const images = facetHits.filter((h) => h.file.kind === 'image').length

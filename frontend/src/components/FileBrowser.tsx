@@ -61,6 +61,13 @@ export function FileBrowser({
             role="button"
             tabIndex={0}
             onClick={() => onOpenFolder?.(folder)}
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onOpenFolder?.(folder)
+              }
+            }}
             onContextMenu={(event) => {
               event.preventDefault()
               onMenu(event, { kind: 'folder', id: folder.id })
@@ -84,7 +91,7 @@ export function FileBrowser({
                 event.stopPropagation()
                 onMenu(event, { kind: 'folder', id: folder.id })
               }}
-              className="inline-flex size-7 items-center justify-center text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink"
+              className="inline-flex size-7 items-center justify-center text-faint opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:text-ink"
             >
               <MoreHorizontal className="size-4" />
             </button>
@@ -101,6 +108,7 @@ export function FileBrowser({
               onClick={() => onToggle(file.id)}
               onDoubleClick={() => onOpenFile(file)}
               onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return
                 if (event.key === 'Enter') onOpenFile(file)
                 if (event.key === ' ') {
                   event.preventDefault()
@@ -139,7 +147,7 @@ export function FileBrowser({
                   event.stopPropagation()
                   onMenu(event, { kind: 'file', id: file.id })
                 }}
-                className="inline-flex size-7 items-center justify-center text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink"
+                className="inline-flex size-7 items-center justify-center text-faint opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:text-ink"
               >
                 <MoreHorizontal className="size-4" />
               </button>
@@ -158,7 +166,13 @@ export function FileBrowser({
           role="button"
           tabIndex={0}
           onClick={() => onOpenFolder?.(folder)}
-          onKeyDown={(event) => event.key === 'Enter' && onOpenFolder?.(folder)}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              onOpenFolder?.(folder)
+            }
+          }}
           onContextMenu={(event) => {
             event.preventDefault()
             onMenu(event, { kind: 'folder', id: folder.id })
@@ -167,6 +181,18 @@ export function FileBrowser({
         >
           <div className="relative flex aspect-[4/3] items-center justify-center border-b border-line">
             <Folder className="size-12 text-muted" strokeWidth={0.8} />
+            <div className="absolute top-2 right-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+              <button
+                aria-label="Folder actions"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onMenu(event, { kind: 'folder', id: folder.id })
+                }}
+                className="inline-flex size-7 items-center justify-center border border-line bg-paper text-ink hover:bg-ink hover:text-paper"
+              >
+                <MoreHorizontal className="size-3.5" />
+              </button>
+            </div>
           </div>
           <div className="flex items-start justify-between gap-2 p-3">
             <div className="min-w-0">
@@ -189,6 +215,7 @@ export function FileBrowser({
             onClick={() => onToggle(file.id)}
             onDoubleClick={() => onOpenFile(file)}
             onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return
               if (event.key === 'Enter') onOpenFile(file)
               if (event.key === ' ') {
                 event.preventDefault()
@@ -214,7 +241,7 @@ export function FileBrowser({
               >
                 <CheckBox checked={isSelected} />
               </div>
-              <div className="absolute top-2 right-2 flex flex-col gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+              <div className="absolute top-2 right-2 flex flex-col gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                 <button
                   aria-label="Open preview"
                   onClick={(event) => {

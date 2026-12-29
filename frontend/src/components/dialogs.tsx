@@ -48,7 +48,9 @@ export function PromptDialog({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!mutation.isPending) onClose()
+      }}
       title={title}
       eyebrow={eyebrow}
       width="max-w-md"
@@ -75,7 +77,7 @@ export function PromptDialog({
           placeholder={placeholder}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && value.trim()) mutation.mutate()
+            if (event.key === 'Enter' && value.trim() && !mutation.isPending) mutation.mutate()
           }}
         />
       </Field>
@@ -103,6 +105,11 @@ export function ConfirmDialog({
   onConfirm: () => Promise<unknown>
 }) {
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (open) setError(null)
+  }, [open])
+
   const mutation = useMutation({
     mutationFn: onConfirm,
     onSuccess: () => onClose(),
@@ -112,7 +119,9 @@ export function ConfirmDialog({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!mutation.isPending) onClose()
+      }}
       title={title}
       eyebrow={eyebrow}
       width="max-w-md"
@@ -201,13 +210,15 @@ export function MoveDialog({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!move.isPending) onClose()
+      }}
       title="Move to folder"
       eyebrow={`${ids.length} item${ids.length === 1 ? '' : 's'}`}
       description="Folders in Nimbus exist only in the local metadata database; Telegram receives the parts either way."
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={move.isPending}>Cancel</Button>
           <Button variant="primary" onClick={() => move.mutate()} disabled={move.isPending}>
             {move.isPending ? <Spinner /> : null}
             Move here
@@ -246,7 +257,7 @@ export function VersionsDialog({
 }) {
   const queryClient = useQueryClient()
   const toast = useToast()
-  const { data: versions = [], isLoading } = useQuery({
+  const { data: versions = [], isLoading, isError } = useQuery({
     queryKey: ['versions', file?.id],
     queryFn: () => api.getVersions(file!.id),
     enabled: open && Boolean(file),
@@ -258,6 +269,7 @@ export function VersionsDialog({
       await queryClient.invalidateQueries()
       toast({ title: 'Version restored', body: 'The selected version is current again.' })
     },
+    onError: () => toast({ title: 'Could not restore version', tone: 'alert' }),
   })
 
   if (!file) return null
@@ -273,6 +285,7 @@ export function VersionsDialog({
       footer={<Button onClick={onClose}>Close</Button>}
     >
       {isLoading && <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">loading…</p>}
+      {isError && <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-alert">Could not load versions.</p>}
       <div className="border border-line">
         {versions.map((version) => (
           <div

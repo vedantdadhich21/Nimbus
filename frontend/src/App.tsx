@@ -11,17 +11,28 @@ import { ViewerScreen } from '@/screens/Viewer'
 import { SetupScreen } from '@/screens/Setup'
 import { UnlockScreen } from '@/screens/Unlock'
 
-function Splash() {
+function Splash({ onRetry }: { onRetry?: () => void }) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-paper text-ink">
       <Mark size={20} />
-      <p className="font-mono text-[9px] uppercase tracking-[0.2em] text-faint">loading local index</p>
+      <p className="font-mono text-[9px] uppercase tracking-[0.2em] text-faint">
+        {onRetry ? 'could not load session' : 'loading local index'}
+      </p>
+      {onRetry && (
+        <button
+          onClick={onRetry}
+          className="border border-line px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink hover:bg-raised"
+        >
+          Retry
+        </button>
+      )}
     </div>
   )
 }
 
 function RequireUnlocked() {
-  const { data, isLoading } = useSession()
+  const { data, isLoading, isError, refetch } = useSession()
+  if (isError) return <Splash onRetry={() => void refetch()} />
   if (isLoading || !data) return <Splash />
   if (data.state === 'needs_setup') return <Navigate to="/setup" replace />
   if (data.state === 'locked') return <Navigate to="/unlock" replace />
@@ -29,7 +40,8 @@ function RequireUnlocked() {
 }
 
 function SetupRoute() {
-  const { data, isLoading } = useSession()
+  const { data, isLoading, isError, refetch } = useSession()
+  if (isError) return <Splash onRetry={() => void refetch()} />
   if (isLoading || !data) return <Splash />
   if (data.state === 'unlocked') return <Navigate to="/drive" replace />
   if (data.state === 'locked') return <Navigate to="/unlock" replace />
@@ -37,7 +49,8 @@ function SetupRoute() {
 }
 
 function UnlockRoute() {
-  const { data, isLoading } = useSession()
+  const { data, isLoading, isError, refetch } = useSession()
+  if (isError) return <Splash onRetry={() => void refetch()} />
   if (isLoading || !data) return <Splash />
   if (data.state === 'needs_setup') return <Navigate to="/setup" replace />
   if (data.state === 'unlocked') return <Navigate to="/drive" replace />

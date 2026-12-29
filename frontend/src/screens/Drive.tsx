@@ -90,18 +90,23 @@ export function DriveScreen() {
     onSuccess: invalidate,
   })
 
+  const dialogOpen =
+    newFolderOpen || renameTarget !== null || moveOpen || versionsFor !== null || trashIds !== null || menu !== null
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // Dialogs own the keyboard while open; never act behind them.
+      if (dialogOpen) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
       if (event.key === 'Escape') setSelected(new Set())
       if ((event.key === 'Delete' || event.key === 'Backspace') && selected.size > 0) {
-        const active = document.activeElement?.tagName
-        if (active === 'INPUT' || active === 'TEXTAREA') return
         setTrashIds([...selected])
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selected])
+  }, [selected, dialogOpen])
 
   const toggle = (id: string) => {
     setSelected((prev) => {
@@ -126,7 +131,7 @@ export function DriveScreen() {
   const download = (file: FileItem) =>
     toast({
       title: `Download ${file.name}`,
-      body: 'The mock adapter has no byte stream. The range-capable download route is described in docs/API_CONTRACT.md.',
+      body: 'The mock adapter has no byte stream.',
     })
 
   const menuItems = (): MenuItem[] => {
@@ -305,7 +310,7 @@ export function DriveScreen() {
               <Button
                 size="sm"
                 onClick={() => {
-                  const file = data?.files.find((f) => f.id === [...selected][0])
+                  const file = data?.files.find((f) => selected.has(f.id))
                   if (file) download(file)
                 }}
               >

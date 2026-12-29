@@ -18,6 +18,7 @@ import {
   useToast,
 } from '@/components/ui'
 import { ConfirmDialog } from '@/components/dialogs'
+import { SESSION_KEY } from '@/lib/useSession'
 
 const POLICY = [
   { category: 'Plain text and code', examples: 'TXT, CSV, JSON, LOG, source', policy: 'Compress', reason: 'High redundancy' },
@@ -65,9 +66,11 @@ function PassphraseDialog({ open, onClose }: { open: boolean; onClose: () => voi
     }
   }, [open])
 
+  const queryClient = useQueryClient()
   const mutation = useMutation({
     mutationFn: () => api.changePassphrase(current, next),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: SESSION_KEY })
       toast({ title: 'Passphrase changed', body: 'Only the master key was re-wrapped; no file was re-encrypted.' })
       onClose()
     },
@@ -129,9 +132,15 @@ function RecoveryDialog({ open, onClose }: { open: boolean; onClose: () => void 
       footer={
         <Button
           variant="primary"
-          onClick={() => {
-            if (data) void navigator.clipboard?.writeText(data)
-            toast({ title: 'Copied to clipboard' })
+          disabled={!data}
+          onClick={async () => {
+            if (!data) return
+            try {
+              await navigator.clipboard.writeText(data)
+              toast({ title: 'Copied to clipboard' })
+            } catch {
+              toast({ title: 'Copy failed', tone: 'alert' })
+            }
           }}
         >
           <Copy className="size-3.5" /> Copy code

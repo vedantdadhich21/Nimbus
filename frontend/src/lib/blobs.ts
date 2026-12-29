@@ -2,6 +2,8 @@
 // only real file content the mock adapter has, so the viewer and the grid
 // thumbnails both read from here.
 
+import { useSyncExternalStore } from 'react'
+
 const STORAGE_KEY = 'nimbus.uploaded.blobs'
 
 let cache: Map<string, string> | null = null
@@ -34,14 +36,48 @@ function persist() {
   }
 }
 
+const listeners = new Set<() => void>()
+
+function notify() {
+  listeners.forEach((listener) => listener())
+}
+
+function subscribeToBlobs(onStoreChange: () => void) {
+  listeners.add(onStoreChange)
+  return () => {
+    listeners.delete(onStoreChange)
+  }
+}
+
 /** The data URL for a file uploaded in this browser, if its bytes were kept. */
 export function getUploadedBlobUrl(fileId: string): string | null {
   return load().get(fileId) ?? null
 }
 
+/**
+ * Reactive version of getUploadedBlobUrl: thumbnails and the viewer re-render
+ * as soon as an upload's bytes land in the store, instead of waiting for an
+ * unrelated re-render (query refetches can be structurally unchanged).
+ */
+export function useUploadedBlobUrl(fileId: string): string | null {
+  return useSyncExternalStore(
+    subscribeToBlobs,
+    () => load().get(fileId) ?? null,
+    () => null,
+  )
+}
+
 export function registerUploadedBlob(fileId: string, url: string) {
   load().set(fileId, url)
   persist()
+  notify()
+}
+
+export function removeUploadedBlob(fileId: string) {
+  if (load().delete(fileId)) {
+    persist()
+    notify()
+  }
 }
 
 export function clearUploadedBlobs() {
@@ -51,4 +87,5 @@ export function clearUploadedBlobs() {
   } catch {
     // ignore
   }
+  notify()
 }

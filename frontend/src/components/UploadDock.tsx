@@ -5,6 +5,7 @@ import type { UploadTask } from '@/lib/types'
 import { Badge, IconButton, Progress } from '@/components/ui'
 
 function statusLine(task: UploadTask): string {
+  if (task.status === 'cancelled') return 'cancelled'
   if (task.status === 'waiting') return task.note ?? 'waiting for Telegram'
   if (task.status === 'paused') return 'paused'
   if (task.status === 'error') return task.note ?? 'failed'
@@ -32,7 +33,11 @@ function TaskRow({ task }: { task: UploadTask }) {
           const index = STAGES.findIndex((s) => s.id === stage.id)
           const current = STAGES.findIndex((s) => s.id === task.stage)
           const done = task.status === 'done' || index < current
-          const active = index === current && task.status !== 'done'
+          const active =
+            index === current &&
+            task.status !== 'done' &&
+            task.status !== 'cancelled' &&
+            task.status !== 'error'
           return (
             <span
               key={stage.id}
@@ -45,8 +50,8 @@ function TaskRow({ task }: { task: UploadTask }) {
 
       <div className="mt-1.5 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.12em]">
         <span className={cx(task.status === 'waiting' ? 'text-alert' : 'text-muted')}>
-          {task.status === 'done' ? 'done' : task.stage}
-          {task.status !== 'done' ? ` · ${Math.round(progress * 100)}%` : ''}
+          {task.status === 'done' ? 'done' : task.status === 'cancelled' ? 'cancelled' : task.stage}
+          {task.status !== 'done' && task.status !== 'cancelled' ? ` · ${Math.round(progress * 100)}%` : ''}
         </span>
         <span className="text-faint">
           {task.speedBps > 0 ? `${bytes(task.speedBps)}/s` : '—'}
@@ -87,7 +92,7 @@ function TaskRow({ task }: { task: UploadTask }) {
               <RotateCw className="size-3" />
             </IconButton>
           )}
-          {task.status !== 'done' && (
+          {task.status !== 'done' && task.status !== 'cancelled' && (
             <IconButton label="Cancel upload" className="size-6" onClick={() => cancel(task.id)}>
               <X className="size-3" />
             </IconButton>
@@ -124,7 +129,11 @@ export function UploadDock() {
           Transfer queue
         </span>
         <Badge tone={counts.active > 0 ? 'solid' : 'line'}>
-          {counts.active > 0 ? `${counts.active} active` : `${counts.done} done`}
+          {counts.active > 0
+            ? `${counts.active} active`
+            : counts.done > 0
+              ? `${counts.done} done`
+              : `${counts.cancelled} cancelled`}
         </Badge>
         <span className="ml-auto font-mono text-[9px] text-faint">{Math.round(overall * 100)}%</span>
         <span className="text-muted">
@@ -145,7 +154,7 @@ export function UploadDock() {
             </span>
             <button
               onClick={clearDone}
-              disabled={counts.done === 0}
+              disabled={counts.done + counts.cancelled === 0}
               className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted transition-colors hover:text-ink disabled:opacity-30"
             >
               clear finished

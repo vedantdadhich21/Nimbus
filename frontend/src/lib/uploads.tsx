@@ -201,7 +201,7 @@ interface UploadQueueValue {
   clearDone: () => void
   collapsed: boolean
   setCollapsed: (value: boolean) => void
-  counts: { active: number; done: number; total: number }
+  counts: { active: number; done: number; cancelled: number; total: number }
 }
 
 /**
@@ -212,17 +212,24 @@ interface UploadQueueValue {
  */
 function storeUploadedContent(file: FileItem, original: File, done: () => void) {
   const finish = (preview: FileItem['preview']) => {
-    file.preview = preview
-    const db = getDb()
-    const stored = db.files.find((item) => item.id === file.id)
-    if (stored) stored.preview = preview
-    saveDb(db)
-    done()
+    try {
+      file.preview = preview
+      const db = getDb()
+      const stored = db.files.find((item) => item.id === file.id)
+      if (stored) stored.preview = preview
+      saveDb(db)
+    } finally {
+      done()
+    }
   }
 
   if (file.kind === 'text' || file.kind === 'code') {
+    // Large text stays with the generic preview: storing the full contents
+    // inline would blow the localStorage quota and poison later writes.
+    if (original.size > 512 * 1024) return
     const reader = new FileReader()
     reader.onload = () => finish({ kind: 'text', text: reader.result as string })
+    reader.onerror = () => done()
     reader.readAsText(original)
     return
   }
@@ -240,6 +247,7 @@ function storeUploadedContent(file: FileItem, original: File, done: () => void) 
     // record only needs to carry the type.
     finish({ kind })
   }
+  reader.onerror = () => done()
   reader.readAsDataURL(original)
 }
 
@@ -274,6 +282,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           storeUploadedContent(file, original, () => {
             void queryClient.invalidateQueries()
           })
+          // The reader holds its own reference; the queue no longer needs it.
+          taskFiles.delete(task.id)
         }
         setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, fileId: file.id } : t)))
         await queryClient.invalidateQueries()
@@ -307,7 +317,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     if (files.length === 0) return
     const next = files.map((file) => {
       created.current += 1
-      return makeTask(file.name, file.size || 1_240_000, folderId, created.current % 3 === 0, file)
+      return makeTask(file.name, file.size, folderId, created.current % 3 === 0, file)
     })
     setTasks((prev) => [...next, ...prev])
     setCollapsed(false)
@@ -332,12 +342,15 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const cancel = useCallback((id: string) => {
+    taskFiles.delete(id)
     setTasks((prev) =>
       prev.map((t) => (t.id === id ? { ...t, status: 'cancelled', note: 'cancelled', speedBps: 0 } : t)),
     )
   }, [])
 
   const retry = useCallback((id: string) => {
+    // A failed commit must be attempted again when the retried task finishes.
+    committed.delete(id)
     setTasks((prev) =>
       prev.map((t) =>
         t.id === id
@@ -348,13 +361,19 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const clearDone = useCallback(() => {
-    setTasks((prev) => prev.filter((t) => t.status !== 'done' && t.status !== 'cancelled'))
+    setTasks((prev) => {
+      for (const t of prev) {
+        if (t.status === 'done' || t.status === 'cancelled') taskFiles.delete(t.id)
+      }
+      return prev.filter((t) => t.status !== 'done' && t.status !== 'cancelled')
+    })
   }, [])
 
   const counts = useMemo(() => {
     const active = tasks.filter((t) => ['running', 'waiting', 'queued', 'paused'].includes(t.status)).length
     const done = tasks.filter((t) => t.status === 'done').length
-    return { active, done, total: tasks.length }
+    const cancelled = tasks.filter((t) => t.status === 'cancelled').length
+    return { active, done, cancelled, total: tasks.length }
   }, [tasks])
 
   const value = useMemo(

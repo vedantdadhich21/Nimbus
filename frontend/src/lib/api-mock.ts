@@ -17,7 +17,7 @@ import type {
 } from './types'
 import { DEMO_AUDIO, DEMO_VIDEO, DEMO_VERSION, SEED_FOLDERS, createDb, demoImageFor, demoPdfFor } from './seed'
 import { hex, kindForName, mimeForKind, uid } from './format'
-import { clearUploadedBlobs, getUploadedBlobUrl } from './blobs'
+import { clearUploadedBlobs, getUploadedBlobUrl, removeUploadedBlob } from './blobs'
 
 const STORAGE_KEY = `nimbus.db.v${DEMO_VERSION}`
 const MiB = 1024 * 1024
@@ -42,6 +42,12 @@ function loadDb(): Db {
 }
 
 let db: Db = loadDb()
+
+// A tab closed mid-integrity-check would otherwise leave the persisted
+// report stuck in the "running" state forever.
+if (db.integrity.running) {
+  db.integrity = { ...db.integrity, running: false }
+}
 
 export function getDb() {
   return db
@@ -73,6 +79,10 @@ function migratePreviews() {
     // name the type.
     if (getUploadedBlobUrl(file.id)) continue
 
+    // Uploaded files whose blob is missing (quota) must not be silently
+    // substituted with bundled demo content — only seeded files get samples.
+    if (file.id.startsWith('f-up-')) continue
+
     // Seeded library files carry no bytes, so give them a bundled sample of
     // the same type. Image previews are upgraded even when an older demo
     // database already had a bare `{ kind: 'image' }`.
@@ -97,7 +107,13 @@ function migratePreviews() {
 migratePreviews()
 
 function persist() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(db))
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(db))
+  } catch {
+    // Quota exceeded (e.g. large uploaded previews): keep serving the
+    // in-memory database instead of breaking every later mutation.
+    console.error('[nimbus] could not persist local database')
+  }
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -125,11 +141,11 @@ function descendants(folderId: string): Set<string> {
 
 function pathOf(folderId: string | null): Folder[] {
   const path: Folder[] = []
-  let current = folderId ? db.folders.find((f) => f.id === folderId) : undefined
+  let current = folderId ? db.folders.find((f) => f.id === folderId && !f.deletedAt) : undefined
   let guard = 0
   while (current && guard < 20) {
     path.unshift(current)
-    current = current.parentId ? db.folders.find((f) => f.id === current?.parentId) : undefined
+    current = current.parentId ? db.folders.find((f) => f.id === current?.parentId && !f.deletedAt) : undefined
     guard += 1
   }
   return path
@@ -319,7 +335,7 @@ function stats(): StorageStats {
     originalBytes: original,
     savedBytes: Math.max(0, original - used),
     fileCount: files.length,
-    folderCount: db.folders.length,
+    folderCount: db.folders.filter((f) => !f.deletedAt).length,
     partCount: files.reduce((n, f) => n + f.parts.length, 0),
     blockCount: files.reduce((n, f) => n + Math.ceil(f.size / f.blockSize), 0),
     trashCount: db.files.filter((f) => f.deletedAt).length,
@@ -366,7 +382,7 @@ function buildUploadedFile(input: UploadInput): FileItem {
     other: ['upload'],
   }
   return {
-    id: `f-up-${Date.now().toString(36)}`,
+    id: uid('f-up'),
     name: input.name,
     kind,
     mime: mimeForKind(kind),
@@ -391,9 +407,9 @@ function buildUploadedFile(input: UploadInput): FileItem {
       index: i,
       size: i === partCount - 1 ? storedSize - 100 * MiB * (partCount - 1) : 100 * MiB,
       messageId: firstMessage + i,
-      hash: hex(`up-${input.name}-${i}`, 16),
+      hash: hex(`up-${input.name}-${input.size}-${Date.now()}-${Math.random()}-${i}`, 16),
     })),
-    hash: hex(`upload-hash-${input.name}`, 40),
+    hash: hex(`upload-hash-${input.name}-${input.size}-${Date.now()}-${Math.random()}`, 40),
     telegram: { chat: 'Saved Messages', chatId: 'self', firstMessageId: firstMessage },
     embedding: ['text', 'code', 'pdf', 'document', 'sheet', 'slide'].includes(kind)
       ? { kind: 'text', model: 'all-MiniLM-L6-v2', dim: 384, passages: Math.max(1, Math.ceil(input.size / 40_000)) }
@@ -538,18 +554,18 @@ export const mockApi: NimbusApi = {
 
   async listFolder(folderId: string | null, sort: SortKey = 'name'): Promise<Listing> {
     await latency()
-    const folder = folderId ? db.folders.find((f) => f.id === folderId) ?? null : null
+    const folder = folderId ? db.folders.find((f) => f.id === folderId && !f.deletedAt) ?? null : null
     if (folderId && !folder) throw new Error('Folder not found')
     return {
       folder,
       path: pathOf(folderId),
       folders: db.folders
-        .filter((f) => f.parentId === folderId)
+        .filter((f) => f.parentId === folderId && !f.deletedAt)
         .map((f) => ({
           ...f,
           itemCount:
             liveFiles().filter((x) => x.folderId === f.id).length +
-            db.folders.filter((x) => x.parentId === f.id).length,
+            db.folders.filter((x) => x.parentId === f.id && !x.deletedAt).length,
         }))
         .sort((a, b) => collator.compare(a.name, b.name)),
       files: sortFiles(
@@ -562,7 +578,8 @@ export const mockApi: NimbusApi = {
   async listFolders(): Promise<Folder[]> {
     await latency(50, 120)
     return db.folders
-      .map((f) => ({ ...f, itemCount: db.folders.filter((x) => x.parentId === f.id).length }))
+      .filter((f) => !f.deletedAt)
+      .map((f) => ({ ...f, itemCount: db.folders.filter((x) => x.parentId === f.id && !x.deletedAt).length }))
       .sort((a, b) => collator.compare(a.name, b.name))
   },
 
@@ -620,14 +637,14 @@ export const mockApi: NimbusApi = {
     for (const id of ids) {
       if (db.folders.some((f) => f.id === id)) descendants(id).forEach((d) => folderIds.add(d))
     }
+    // Soft-delete folders in place (keeping the tree intact) so restoring a
+    // file can bring its folder back; contained files keep their folderId.
+    db.folders = db.folders.map((f) => (folderIds.has(f.id) ? { ...f, deletedAt: stamp } : f))
     db.files = db.files.map((f) =>
       ids.includes(f.id) || (f.folderId && folderIds.has(f.folderId))
-        ? { ...f, deletedAt: stamp, folderId: folderIds.has(f.folderId ?? '') ? null : f.folderId }
+        ? { ...f, deletedAt: f.deletedAt ?? stamp }
         : f,
     )
-    if (folderIds.size > 0) {
-      db.folders = db.folders.filter((f) => !folderIds.has(f.id) || f.parentId === null)
-    }
     persist()
   },
 
@@ -640,13 +657,35 @@ export const mockApi: NimbusApi = {
 
   async restore(ids: string[]): Promise<void> {
     await latency(140, 300)
-    db.files = db.files.map((f) => (ids.includes(f.id) ? { ...f, deletedAt: null } : f))
+    // Restoring a file also restores its folder chain, so files trashed via
+    // their folder return to that folder instead of landing in the root.
+    const folderIds = new Set<string>()
+    for (const id of ids) {
+      if (db.folders.some((f) => f.id === id)) descendants(id).forEach((d) => folderIds.add(d))
+    }
+    for (const file of db.files) {
+      if (!ids.includes(file.id)) continue
+      let current = file.folderId ? db.folders.find((f) => f.id === file.folderId) : undefined
+      let guard = 0
+      while (current && guard < 20) {
+        folderIds.add(current.id)
+        current = current.parentId ? db.folders.find((f) => f.id === current?.parentId) : undefined
+        guard += 1
+      }
+    }
+    db.folders = db.folders.map((f) => (folderIds.has(f.id) ? { ...f, deletedAt: null } : f))
+    db.files = db.files.map((f) =>
+      ids.includes(f.id) || (f.folderId && folderIds.has(f.folderId) && ids.some((id) => db.folders.some((x) => x.id === id)))
+        ? { ...f, deletedAt: null }
+        : f,
+    )
     persist()
   },
 
   async deleteForever(ids: string[]): Promise<void> {
     await latency(200, 420)
     db.files = db.files.filter((f) => !ids.includes(f.id))
+    ids.forEach((id) => removeUploadedBlob(id))
     persist()
   },
 
@@ -732,7 +771,11 @@ export const mockApi: NimbusApi = {
 
   async createFileFromUpload(input: UploadInput): Promise<FileItem> {
     await latency(120, 240)
-    const file = buildUploadedFile(input)
+    // The destination folder may have been trashed while the upload ran;
+    // fall back to the root instead of orphaning the file in a deleted folder.
+    const folderId =
+      input.folderId && db.folders.some((f) => f.id === input.folderId && !f.deletedAt) ? input.folderId : null
+    const file = buildUploadedFile({ ...input, folderId })
     db.files = [...db.files, file]
     persist()
     return file

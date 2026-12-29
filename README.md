@@ -145,7 +145,7 @@ Passphrase  ──▶  Argon2id  ──▶  Wrapping Key  ──▶  unwraps Mas
 
 ## 📄 License
 
-This project is for personal and educational use. See [LICENSE](LICENSE) for details.
+This project is for personal and educational use.
 
 ---
 

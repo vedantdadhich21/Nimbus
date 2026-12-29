@@ -38,7 +38,8 @@ export function ContextMenu({
   }, [onClose])
 
   const width = 196
-  const height = items.length * 32 + 10
+  // Each separatorBefore divider renders ~9px (my-1 + 1px line) on top of items.
+  const height = items.reduce((sum, item) => sum + 32 + (item.separatorBefore ? 9 : 0), 10)
   const left = Math.min(x, window.innerWidth - width - 8)
   const top = Math.min(y, window.innerHeight - height - 8)
 

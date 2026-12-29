@@ -14,7 +14,7 @@ import type {
   UploadInput,
 } from './types'
 
-// Skeleton adapter for the FastAPI backend described in docs/API_CONTRACT.md.
+// Skeleton adapter for the planned FastAPI backend.
 // It mirrors the mock exactly; it has NOT been exercised against a live server.
 // Enable with VITE_API_MODE=http once backend routes exist.
 

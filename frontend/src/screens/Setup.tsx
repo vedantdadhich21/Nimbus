@@ -428,9 +428,13 @@ export function SetupScreen() {
               <div className="mt-2 flex items-center justify-between">
                 <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-faint">nmb4-k7q2-…</span>
                 <button
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(recoveryCode)
-                    toast({ title: 'Recovery code copied' })
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(recoveryCode)
+                      toast({ title: 'Recovery code copied' })
+                    } catch {
+                      toast({ title: 'Copy failed', tone: 'alert' })
+                    }
                   }}
                   className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted hover:text-ink"
                 >

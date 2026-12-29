@@ -1,6 +1,5 @@
 // The frontend's API contract. The mock adapter in lib/api-mock.ts implements
 // this interface; lib/api-http.ts is the skeleton for the FastAPI backend.
-// Keep docs/API_CONTRACT.md in sync with this file.
 
 export type FileKind =
   | 'image'
@@ -25,6 +24,7 @@ export interface Folder {
   parentId: string | null
   createdAt: string
   itemCount?: number
+  deletedAt?: string | null
 }
 
 export interface PartInfo {
